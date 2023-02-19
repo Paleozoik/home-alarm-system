@@ -1,2 +1,3 @@
 # home-alarm-system
-Door attachable alarm system using ESP32 and a magnet
+
+Door-attachable alarm system using an ESP32 and a magnet.

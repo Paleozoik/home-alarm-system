@@ -2,7 +2,7 @@
 
 A small door alarm I built around an ESP32 and a magnet. I mount the magnet on the door and the ESP32 on the frame so the chip sits next to the magnet when the door is closed. The ESP32's on-chip hall sensor can tell when the magnet is close and when it is not, which is enough to know whether the door just opened.
 
-The alarm itself is local: a buzzer and the on-board LED. Remote notifications are on the roadmap, not in this firmware.
+When the system is armed and the door opens, the board sounds a local buzzer, flashes the on-board LED during calibration and status, and tries to send a Telegram message. The buzzer still works if Wi-Fi is down; the Telegram send is best-effort and is skipped rather than blocking the alarm.
 
 I also included 3D-printable housings so the magnet and the board can be screwed to the door and frame instead of being glued in place.
 
@@ -13,7 +13,8 @@ I also included 3D-printable housings so the magnet and the board can be screwed
 - Arm and disarm with a capacitive touch on pin D4
 - If you arm the system while the door is already open, it waits until the door closes and then starts watching
 - Local alarm: three short pulses on a buzzer, plus Serial messages
-- On-board LED used as a status indicator
+- Telegram break-in alert over Wi-Fi (optional; credentials stay in a gitignored `secrets.h`)
+- Graceful behaviour when Wi-Fi is missing: setup and the local alarm continue, and Telegram is retried with short timeouts and a 30-second send interval
 - STL files for 3D-printed housings in [`3D_print/`](3D_print/)
 
 ## Hardware
@@ -23,6 +24,7 @@ I also included 3D-printable housings so the magnet and the board can be screwed
 - Active buzzer (the main sketch drives it as a digital on/off output)
 - USB cable for power and flashing
 - Optional: the 3D-printed housings in `3D_print/` and a couple of screws
+- Wi-Fi, if you want Telegram alerts
 
 No extra hall-effect breakout is required. The firmware uses the sensor built into the ESP32.
 
@@ -38,7 +40,7 @@ These are the pins the firmware actually uses:
 
 Power the board from USB (or a 5 V supply on the 5 V pin, with a common ground). Place the magnet so it clearly changes the hall reading between open and closed. If the difference is too small, the firmware stops in an error loop and blinks the LED — use a stronger magnet or move it closer.
 
-The companion sketch `HallEffect_vrata/HallEffect_vrata.ino` is a smaller calibration and door-state demo. It uses the same touch pin (D4) and LED (GPIO 2). It comments a possible buzzer on pin 5, but that line is left disabled; the full alarm sketch uses pin 13.
+The companion sketch `HallEffect_vrata/HallEffect_vrata.ino` is a smaller calibration and door-state demo. It uses the same touch pin (D4) and LED (GPIO 2). It comments a possible buzzer on pin 5, but that line is left disabled; the full alarm sketch uses pin 13. That demo does not use Wi-Fi or Telegram.
 
 ## How calibration works
 
@@ -55,18 +57,36 @@ If the gap between the two averages is smaller than the two deviations added tog
 
 While running, a reading counts as "closed" when it is within that allowed error of the closed-door average. Averaging 10 samples at a time keeps short spikes from flipping the state.
 
-`HallEffect_vrata` is the same idea without arming or the buzzer: after calibration, the LED (and Serial) simply follow the door state. It is a useful first check before you flash the full alarm sketch.
+`HallEffect_vrata` is the same idea without arming, the buzzer, or Telegram: after calibration, the LED (and Serial) simply follow the door state. It is a useful first check before you flash the full alarm sketch.
 
 ## Setup and flashing
 
 1. Install [Arduino IDE](https://www.arduino.cc/en/software) 2.x.
 2. Add ESP32 board support. I followed the steps at [Random Nerd Tutorials: Installing the ESP32 Arduino Core](https://randomnerdtutorials.com/installing-esp32-arduino-ide-2-0/).
 3. In *Tools → Board*, choose **ESP32 Dev Module** (or the matching name for your board).
-4. Open `home-alarm-system/home-alarm-system.ino` for the full alarm, or `HallEffect_vrata/HallEffect_vrata.ino` to test the sensor first.
-5. Set the Serial Monitor to **115200** baud.
-6. Connect the ESP32 over USB, select the port, and upload.
+4. For Telegram, copy `home-alarm-system/secrets.h.example` to `home-alarm-system/secrets.h` and fill in your Wi-Fi and bot values (see below). The sketch will not compile without that file. Leave the placeholders if you only want the local buzzer; Wi-Fi will fail open and the alarm still works.
+5. Open `home-alarm-system/home-alarm-system.ino` for the full alarm, or `HallEffect_vrata/HallEffect_vrata.ino` to test the sensor first.
+6. Set the Serial Monitor to **115200** baud.
+7. Connect the ESP32 over USB, select the port, and upload.
 
-There are no Wi-Fi credentials or API keys in this firmware. If you later add network features, keep them in a gitignored `secrets.h` and start from a `secrets.example.h` — do not commit real passwords or tokens.
+`secrets.h` is gitignored. Do not commit real passwords, bot tokens, or chat ids.
+
+## Telegram alerts
+
+Remote alerts use the Telegram Bot API over HTTPS (`WiFiClientSecure` and `HTTPClient` from the ESP32 Arduino core). No extra Arduino library is required.
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather) and send `/newbot`. Follow the prompts and copy the bot token it gives you.
+2. Open a chat with your new bot and press **Start**. A bot cannot message you until you have done this.
+3. Get your numeric chat id. One simple way is to message [@userinfobot](https://t.me/userinfobot), or to send a message to your bot and open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` in a browser and read `chat.id`. For a group, add the bot and use the group chat id (often a negative number).
+4. Copy `home-alarm-system/secrets.h.example` to `home-alarm-system/secrets.h` and set:
+
+   - `WIFI_SSID` and `WIFI_PASSWORD` — 2.4 GHz Wi-Fi the ESP32 can join
+   - `TELEGRAM_BOT_TOKEN` — the token from BotFather
+   - `TELEGRAM_CHAT_ID` — your numeric chat id
+
+5. Flash the main sketch. After calibration, the board tries to join Wi-Fi for a few seconds. If that fails, Serial reports it and the local alarm still runs. On a break-in it sounds the buzzer first, then tries to send `ALARM: door opened`. Telegram sends are at most once every 30 seconds so a door that stays open cannot flood the chat. The bot token is never printed to Serial.
+
+If you would rather use ntfy, Pushover, Home Assistant/MQTT, a Discord webhook, email, or a GSM SMS module instead of Telegram, see [docs/Possibilities.md](docs/Possibilities.md). Those options are documented only; they are not in the firmware.
 
 ## 3D-printed housings
 
@@ -79,14 +99,13 @@ I deliberately did not permanently fix the magnet and board to a door, so placem
 
 ## Project status and roadmap
 
-This is a working personal project, not a commercial security system. The hall-sensor calibration, arm/disarm touch control, and local buzzer alarm are in place. I have not hardened it against power loss, tampering, or a disabled router.
+This is a working personal project, not a commercial security system. The hall-sensor calibration, arm/disarm touch control, local buzzer, and optional Telegram alert are in place. I have not hardened it against power loss, tampering, or a disabled router (Telegram needs the home internet; the buzzer does not).
 
 Possible next steps:
 
-- Remote notifications (planned) so a break-in can reach a phone, not only a buzzer in the room
-- Debouncing / rate-limiting the alarm so a swinging door does not retrigger in a tight loop
 - A clearer LED pattern for armed / disarmed / error
 - Photos of a finished install
+- A second, internet-independent channel (for example GSM SMS) if this is used as more than a demo — see [docs/Possibilities.md](docs/Possibilities.md)
 
 ## Contributing
 

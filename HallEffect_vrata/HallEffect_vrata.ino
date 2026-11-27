@@ -3,22 +3,22 @@
 
 //###########################################################
 //###                                                     ###
-//###                 VARIJABLE                           ###
+//###                 VARIABLES                           ###
 //###                                                     ###
 //###########################################################
 
 
-//kada ne diramo pin, ESP vidi vrijednost 70 na njemu
-//kada ga dotaknemo, ESP vidi vrijednost oko 10 na njemu
-//granica dodira je vrijednost koju pin mora prijeći da bi dodir bio zabilježen
+// When the touch pin is idle the ESP32 typically reads ~70
+// When you touch it, the reading drops to around 10
+// The touch threshold is the value the pin must cross to register a touch
 const int granica_dodira = 40;
 const int ledica = 2;
 
-//PRIVREMENE VARIJABLE (stalno se koriste i mjenjaju)
-int vrijednost; //ovdje spremamo vrijednost magnetskog polja koju očitavamo sa hall senzora
-bool dodir = false; //kada dotaknemo pin 4, poziva se funkcija zabiljezi_dodir() koja postavi dodir na true
+// Temporary variables (updated continuously)
+int vrijednost; // latest magnetic-field reading from the hall sensor
+bool dodir = false; // set to true by zabiljezi_dodir() when pin 4 is touched
 
-//TRAJNE VARIJABLE (određujemo ih u setup funkciji)
+// Calibration values (measured in setup)
 int prosjek_otvorenih, odstupanje_otvorenih;
 int prosjek_zatvorenih, odstupanje_zatvorenih;
 int dozvoljena_greska;
@@ -26,7 +26,7 @@ int dozvoljena_greska;
 
 //###########################################################
 //###                                                     ###
-//###                 POMOĆNE FUNKCIJE                    ###
+//###                 HELPERS                             ###
 //###                                                     ###
 //###########################################################
 
@@ -46,8 +46,7 @@ void trepni(int broj_treptaja, int diley)
   }
 }
 
-//vrijednosti koje hall senzor daje, odstupaju dosta
-//zato uzimamo prosjek na 10 mjerenja, da smanjimo odstupanja
+// Hall readings jump around, so average 10 samples to reduce noise
 int ocitaj_hall_senzor()
 {
   int suma = 0;
@@ -96,96 +95,95 @@ bool vrata_zatvorena()
 
 //###########################################################
 //###                                                     ###
-//###                 POČETAK PROGRAMA                    ###
+//###                 PROGRAM START                       ###
 //###                                                     ###
 //###########################################################
 
 void setup() {
-  //POČETNI SETUP
-  pinMode(ledica, OUTPUT); //Plava ledica na ESP neka radi kao output
-  touchAttachInterrupt(4, zabiljezi_dodir, granica_dodira); //pin D4 neka radi kao dugme na touch
-  Serial.begin(115200); //sjeti se postaviti BAUD na SERIAL MONITORu na 115200
+  // Initial setup
+  pinMode(ledica, OUTPUT); // On-board LED as an output
+  touchAttachInterrupt(4, zabiljezi_dodir, granica_dodira); // Pin D4 as a touch button
+  Serial.begin(115200); // Set the Serial Monitor baud rate to 115200
 
 
-  //ČEKA DODIR DA ODREDI VRIJEDNOST KOJU HALL EFEKT SENZOR VIDI KADA SU VRATA ZATVORENA
-  dodir = false; //ako smo slučajno dotakli dugme nakon paljenja stavimo dodir na false
-  Serial.println("Zatvorite vrata i dotaknte dugme \n(pin D4 reagira na touch)");
-  while(!dodir){delay(1);} //čekaj dodir
-  trepni(1, 330); //trepni da pokažeš da je dodir registriran;
-  dodir = false; //resetiraj dodir
+  // Wait for a touch, then measure the hall reading with the door closed
+  dodir = false; // ignore any accidental touch during boot
+  Serial.println("Close the door and touch the button");
+  Serial.println("(pin D4 is a capacitive touch input)");
+  while(!dodir){delay(1);} // wait for a touch
+  trepni(1, 330); // blink to confirm the touch was registered
+  dodir = false; // reset the touch flag
 
-  //ODREDI VRIJEDNOST KOJU HALL EFEKT SENZOR VIDI KADA SU VRATA ZATVORENA
+  // Measure the closed-door hall reading
   prosjek_zatvorenih = odredi_prosjek();
   odstupanje_zatvorenih = odredi_odstupanje(prosjek_zatvorenih);
 
-  //ISPIŠI VRIJEDNOSTI NA SERIAL MONITOR
-  Serial.print("Prosječna vrijednost hall senzora dok su vrata zatvorena je: ");
+  // Print the values to the Serial Monitor
+  Serial.print("Average hall reading with the door closed: ");
   Serial.println(prosjek_zatvorenih);
-  Serial.print("Odstupanje hall senzora dok su vrata zatvorena je: ");
+  Serial.print("Deviation with the door closed: ");
   Serial.println(odstupanje_zatvorenih);
-  trepni(2, 150); //trepne da pokaže da je uspješno izmjerio
+  trepni(2, 150); // blink to confirm a successful measurement
 
-  //MALI VREMENSKI RAZMAK DA SE NE POMJEŠAJU DVA PRITISKA DUGMETA
+  // Short pause so two button presses are not confused
   delay(600);
 
-  //ČEKAJ DODIR DA ODREDIŠ VRIJEDNOST KOJU HALL EFEKT SENZOR VIDI KADA SU VRATA OTVORENA
-  Serial.println("Otvorite vrata i dotaknite dugme");
-  while(!dodir){delay(1);} //čekaj dodir
-  trepni(1, 330); //trepni da pokažeš da je dodir registriran;
-  dodir = false; //resetiraj dodir
+  // Wait for a touch, then measure the hall reading with the door open
+  Serial.println("Open the door and touch the button");
+  while(!dodir){delay(1);} // wait for a touch
+  trepni(1, 330); // blink to confirm the touch was registered
+  dodir = false; // reset the touch flag
 
-  //ODREDI VRIJEDNOST KOJU HALL EFEKT SENZOR VIDI KADA SU VRATA OTVORENA
+  // Measure the open-door hall reading
   prosjek_otvorenih = odredi_prosjek();
   odstupanje_otvorenih = odredi_odstupanje(prosjek_otvorenih);
 
-  //ISPIŠI VRIJEDNOSTI NA SERIAL MONITOR
-  Serial.print("Prosječna vrijednost hall senzora dok su vrata otvorena je: ");
+  // Print the values to the Serial Monitor
+  Serial.print("Average hall reading with the door open: ");
   Serial.println(prosjek_otvorenih);
-  Serial.print("Odstupanje hall senzora dok su vrata otvorena je: ");
+  Serial.print("Deviation with the door open: ");
   Serial.println(odstupanje_otvorenih);
-  trepni(2, 150); //trepni da pokažeš da je uspješno izmjereno
+  trepni(2, 150); // blink to confirm a successful measurement
   
   int ukupno_odstupanje = odstupanje_zatvorenih + odstupanje_otvorenih;
-  //PROVJERI DALI JE RAZLIKA IZMEĐU VRIJEDNOSTI OTVORENIH I ZATVORENIH VRATA DOVOLJNO VELIKA
+  // Check that the open and closed readings are far enough apart
   if (abs(prosjek_otvorenih - prosjek_zatvorenih) < ukupno_odstupanje)
-  { //ako razmak nije dovoljno velik
-    //onda signaliziraj grešku zauvijek
-    Serial.println("!!!GREŠKA!!!");
-    Serial.println("ESP ne osjeti dovoljno veliku razliku između zatvorenih i otvorenih vrata");
-    while(true) //zauvijek
-    {trepni(1, 500);} //signal za GREŠKU
-    //ako se ovo desi onda bi ugasili ili resetirali ESP ako smo nešto pogriješili u postupku postavljanja
-    //ako nismo pogriješili u postavljanju, onda bi trebali uzeti jači magnet ili približiti ovaj magnet ESPu
+  { // If the gap is too small, signal an error forever
+    Serial.println("!!!ERROR!!!");
+    Serial.println("ESP32 does not see a large enough difference between open and closed");
+    while(true) // forever
+    {trepni(1, 500);} // error signal
+    // If this happens, power-cycle or reset the ESP32 and retry the setup.
+    // If setup was done correctly, use a stronger magnet or move it closer to the ESP32.
   }
 
-  Serial.println("ESP osjeti dovoljno veliku razliku između otvorenih i zatvorenih vrata");
-  Serial.println("ESP sada ulazi u loop() funkciju gdje će pokazivati s lampicom kada osjeti da su vrata zatvorena");
+  Serial.println("ESP32 can tell open from closed.");
+  Serial.println("Entering loop(): the LED lights when the door is treated as closed.");
 
   dozvoljena_greska = abs(prosjek_otvorenih - prosjek_zatvorenih) - ukupno_odstupanje;
-  //setup je završen i ulazimo u loop
+  // Setup is finished; loop() starts next
 }
 
 
 //###########################################################
 //###                                                     ###
-//###            GLAVNI DIO PROGRAMA                      ###
+//###            MAIN LOOP                                ###
 //###                                                     ###
 //###########################################################
 
-//možda želiš spojiti mali buzzer na pin 5
-//onda bi ovdje stavio ono što je zakomentirano
+// You can wire a small buzzer to pin 5 and uncomment the lines below
 void loop() 
 {
   if (vrata_zatvorena())
   {
-    Serial.println("Vrata ZATVORENA");
+    Serial.println("Door CLOSED");
     digitalWrite(ledica, HIGH);
-    //digitalWrite(5, LOW); //gasi buzzer
+    //digitalWrite(5, LOW); // turn the buzzer off
   }
   else
   {
-    Serial.println("Vrata OTVORENA");
+    Serial.println("Door OPEN");
     digitalWrite(ledica, LOW);
-    //digitalWrite(5, HIGH); //pali buzzer
+    //digitalWrite(5, HIGH); // turn the buzzer on
   }
 }

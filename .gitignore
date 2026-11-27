@@ -1,0 +1,19 @@
+# Local secrets (none used in this revision; ignore if you add Wi-Fi later)
+secrets.h
+
+# Arduino IDE / build artifacts
+build/
+.pio/
+.vscode/
+.idea/
+*.elf
+*.bin
+*.map
+*.hex
+*.o
+*.a
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*~
